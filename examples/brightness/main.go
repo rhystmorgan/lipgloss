@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"charm.land/lipgloss/v2"
+	"github.com/rhystmorgan/lipgloss/v2"
 )
 
 func main() {

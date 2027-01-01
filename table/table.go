@@ -4,8 +4,8 @@ package table
 import (
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/rhystmorgan/lipgloss/v2"
 )
 
 // HeaderRow denotes the header's row index used when rendering headers. Use

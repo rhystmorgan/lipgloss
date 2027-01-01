@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
-	"charm.land/lipgloss/v2/list"
-	"charm.land/lipgloss/v2/table"
-	"charm.land/lipgloss/v2/tree"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/golden"
+	"github.com/rhystmorgan/lipgloss/v2"
+	"github.com/rhystmorgan/lipgloss/v2/list"
+	"github.com/rhystmorgan/lipgloss/v2/table"
+	"github.com/rhystmorgan/lipgloss/v2/tree"
 )
 
 func TestTree(t *testing.T) {

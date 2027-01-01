@@ -3,8 +3,8 @@ package main
 import (
 	"strings"
 
-	"charm.land/lipgloss/v2"
-	"charm.land/lipgloss/v2/table"
+	"github.com/rhystmorgan/lipgloss/v2"
+	"github.com/rhystmorgan/lipgloss/v2/table"
 )
 
 func main() {

@@ -4,8 +4,8 @@ import (
 	"math"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/rhystmorgan/lipgloss/v2"
 )
 
 // resize resizes the table to fit the specified width.

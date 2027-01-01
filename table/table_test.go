@@ -7,7 +7,7 @@ import (
 
 	"github.com/charmbracelet/x/exp/golden"
 
-	"charm.land/lipgloss/v2"
+	"github.com/rhystmorgan/lipgloss/v2"
 )
 
 var TableStyle = func(row, col int) lipgloss.Style {

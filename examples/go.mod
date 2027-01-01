@@ -2,20 +2,21 @@ module examples
 
 go 1.26.0
 
-replace charm.land/lipgloss/v2 => ../
+replace github.com/rhystmorgan/lipgloss/v2 => ../
 
 require (
 	charm.land/bubbletea/v2 v2.0.4
-	charm.land/lipgloss/v2 v2.0.0-beta.3.0.20251106192539-4b304240aab7
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/ssh v0.0.0-20241211182756-4fe22b0f1b7c
 	github.com/charmbracelet/wish/v2 v2.0.0-20251106193208-3cd15da8229f
 	github.com/charmbracelet/x/exp/charmtone v0.0.0-20250627134340-c144409e381c
 	github.com/charmbracelet/x/term v0.2.2
+	github.com/rhystmorgan/lipgloss/v2 v2.0.0-beta.3.0.20251106192539-4b304240aab7
 	github.com/rivo/uniseg v0.4.7
 )
 
 require (
+	charm.land/lipgloss/v2 v2.0.0-beta.3.0.20251106192539-4b304240aab7 // indirect
 	github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be // indirect
 	github.com/charmbracelet/keygen v0.5.1 // indirect
 	github.com/charmbracelet/log/v2 v2.0.0-20251106192421-eb64aaa963a0 // indirect

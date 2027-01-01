@@ -3,7 +3,7 @@ package tree
 import (
 	"strings"
 
-	"charm.land/lipgloss/v2"
+	"github.com/rhystmorgan/lipgloss/v2"
 )
 
 // StyleFunc allows the tree to be styled per item.
