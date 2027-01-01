@@ -29,7 +29,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 )
 
 // Node defines a node in a tree.
@@ -71,8 +71,10 @@ func (s *Leaf) SetValue(value any) {
 	switch item := value.(type) {
 	case Node, fmt.Stringer:
 		s.value = item.(fmt.Stringer).String()
-	case string, nil:
-		s.value = item.(string)
+	case string:
+		s.value = item
+	case nil:
+		s.value = ""
 	default:
 		s.value = fmt.Sprintf("%v", item)
 	}
@@ -87,6 +89,7 @@ func (s Leaf) Hidden() bool {
 func (s *Leaf) SetHidden(hidden bool) { s.hidden = hidden }
 
 // String returns the string representation of a Leaf node.
+// For leaf nodes, this is the same as Value.
 func (s Leaf) String() string {
 	return s.Value()
 }
@@ -117,19 +120,24 @@ func (t *Tree) Hide(hide bool) *Tree {
 // SetHidden hides a Tree node.
 func (t *Tree) SetHidden(hidden bool) { t.Hide(hidden) }
 
-// Offset sets the Tree children offsets.
+// Offset sets the Tree children offsets. start is the number of children to
+// skip from the beginning and end is the number of children to skip from the
+// end, so Offset(2, 1) on a five-child tree renders children at indices 2 and
+// 3. See charmbracelet/lipgloss#535.
 func (t *Tree) Offset(start, end int) *Tree {
-	if start > end {
-		_start := start
-		start = end
-		end = _start
-	}
-
 	if start < 0 {
 		start = 0
 	}
-	if end < 0 || end > t.children.Length() {
-		end = t.children.Length()
+	if end < 0 {
+		end = 0
+	}
+
+	length := t.children.Length()
+	if start > length {
+		start = length
+	}
+	if end > length {
+		end = length
 	}
 
 	t.offset[0] = start
@@ -138,6 +146,7 @@ func (t *Tree) Offset(start, end int) *Tree {
 }
 
 // Value returns the root name of this node.
+// If the root implements fmt.Stringer, it will return the value returned by it.
 func (t *Tree) Value() string {
 	return t.value
 }
@@ -154,7 +163,7 @@ func (t *Tree) String() string {
 
 // Child adds a child to this Tree.
 //
-// If a Child Tree is passed without a root, it will be parented to it's sibling
+// If a Child Tree is passed without a root, it will be parented to its sibling
 // child (auto-nesting).
 //
 //	tree.Root("Foo").Child("Bar", tree.New().Child("Baz"), "Qux")
@@ -174,7 +183,7 @@ func (t *Tree) Child(children ...any) *Tree {
 			}
 			t.children = t.children.(NodeChildren).Append(newItem)
 		case Children:
-			for i := 0; i < item.Length(); i++ {
+			for i := range item.Length() {
 				t.children = t.children.(NodeChildren).Append(item.At(i))
 			}
 		case Node:
@@ -186,17 +195,17 @@ func (t *Tree) Child(children ...any) *Tree {
 			s := Leaf{value: item}
 			t.children = t.children.(NodeChildren).Append(&s)
 		case []any:
-			return t.Child(item...)
+			t.Child(item...)
 		case []string:
 			ss := make([]any, 0, len(item))
 			for _, s := range item {
 				ss = append(ss, s)
 			}
-			return t.Child(ss...)
+			t.Child(ss...)
 		case nil:
 			continue
 		default:
-			return t.Child(fmt.Sprintf("%v", item))
+			t.Child(fmt.Sprintf("%v", item))
 		}
 	}
 	return t
@@ -210,7 +219,7 @@ func ensureParent(nodes Children, item *Tree) (*Tree, int) {
 	parent := nodes.At(j)
 	switch parent := parent.(type) {
 	case *Tree:
-		for i := 0; i < item.Children().Length(); i++ {
+		for i := range item.Children().Length() {
 			parent.Child(item.children.At(i))
 		}
 		return parent, j
@@ -251,6 +260,34 @@ func (t *Tree) EnumeratorStyleFunc(fn StyleFunc) *Tree {
 		fn = func(Children, int) lipgloss.Style { return lipgloss.NewStyle() }
 	}
 	t.ensureRenderer().style.enumeratorFunc = fn
+	return t
+}
+
+// IndenterStyle sets a static style for all indenters.
+//
+// Use IndenterStyleFunc to conditionally set styles based on the tree node.
+func (t *Tree) IndenterStyle(style lipgloss.Style) *Tree {
+	t.ensureRenderer().style.indenterFunc = func(Children, int) lipgloss.Style {
+		return style
+	}
+	return t
+}
+
+// IndenterStyleFunc sets the indentation style function. Use this function
+// for conditional styling.
+//
+//	t := tree.New().
+//		IndenterStyleFunc(func(_ tree.Children, i int) lipgloss.Style {
+//		    if selected == i {
+//		        return lipgloss.NewStyle().Foreground(hightlightColor)
+//		    }
+//		    return lipgloss.NewStyle().Foreground(dimColor)
+//		})
+func (t *Tree) IndenterStyleFunc(fn StyleFunc) *Tree {
+	if fn == nil {
+		fn = func(Children, int) lipgloss.Style { return lipgloss.NewStyle() }
+	}
+	t.ensureRenderer().style.indenterFunc = fn
 	return t
 }
 
@@ -323,6 +360,14 @@ func (t *Tree) Indenter(indenter Indenter) *Tree {
 	return t
 }
 
+// Width sets the tree width.
+//
+// Items will be padded to account for the entire width of the tree.
+func (t *Tree) Width(width int) *Tree {
+	t.ensureRenderer().width = width
+	return t
+}
+
 // Children returns the children of a node.
 func (t *Tree) Children() Children {
 	var data []Node
@@ -353,8 +398,10 @@ func (t *Tree) Root(root any) *Tree {
 		t = t.Child(item.children)
 	case Node, fmt.Stringer:
 		t.value = item.(fmt.Stringer).String()
-	case string, nil:
-		t.value = item.(string)
+	case string:
+		t.value = item
+	case nil:
+		t.value = ""
 	default:
 		t.value = fmt.Sprintf("%v", item)
 	}

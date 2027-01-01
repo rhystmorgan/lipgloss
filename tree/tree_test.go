@@ -1,14 +1,16 @@
 package tree_test
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
-	"github.com/charmbracelet/lipgloss"
-	"github.com/charmbracelet/lipgloss/list"
-	"github.com/charmbracelet/lipgloss/table"
-	"github.com/charmbracelet/lipgloss/tree"
+	"charm.land/lipgloss/v2"
+	"charm.land/lipgloss/v2/list"
+	"charm.land/lipgloss/v2/table"
+	"charm.land/lipgloss/v2/tree"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/golden"
-	"github.com/muesli/termenv"
 )
 
 func TestTree(t *testing.T) {
@@ -160,8 +162,39 @@ func TestTreeNil(t *testing.T) {
 	golden.RequireEqual(t, []byte(tree.String()))
 }
 
+func TestNilValues(t *testing.T) {
+	t.Run("new leaf", func(t *testing.T) {
+		leaf := tree.NewLeaf(nil, false)
+		if got := leaf.Value(); got != "" {
+			t.Errorf("expected empty value, got %q", got)
+		}
+	})
+
+	t.Run("set leaf value", func(t *testing.T) {
+		leaf := tree.NewLeaf("value", false)
+		leaf.SetValue(nil)
+		if got := leaf.Value(); got != "" {
+			t.Errorf("expected empty value, got %q", got)
+		}
+	})
+
+	t.Run("new tree", func(t *testing.T) {
+		tr := tree.Root(nil)
+		if got := tr.Value(); got != "" {
+			t.Errorf("expected empty value, got %q", got)
+		}
+	})
+
+	t.Run("set tree value", func(t *testing.T) {
+		tr := tree.Root("value")
+		tr.SetValue(nil)
+		if got := tr.Value(); got != "" {
+			t.Errorf("expected empty value, got %q", got)
+		}
+	})
+}
+
 func TestTreeCustom(t *testing.T) {
-	lipgloss.SetColorProfile(termenv.TrueColor)
 	tree := tree.New().
 		Child(
 			"Foo",
@@ -181,6 +214,9 @@ func TestTreeCustom(t *testing.T) {
 		ItemStyle(lipgloss.NewStyle().
 			Foreground(lipgloss.Color("9"))).
 		EnumeratorStyle(lipgloss.NewStyle().
+			Foreground(lipgloss.Color("12")).
+			PaddingRight(1)).
+		IndenterStyle(lipgloss.NewStyle().
 			Foreground(lipgloss.Color("12")).
 			PaddingRight(1)).
 		Enumerator(func(tree.Children, int) string {
@@ -289,7 +325,6 @@ func TestTreeStyleAt(t *testing.T) {
 }
 
 func TestRootStyle(t *testing.T) {
-	lipgloss.SetColorProfile(termenv.TrueColor)
 	tree := tree.New().
 		Root("Root").
 		Child(
@@ -299,7 +334,7 @@ func TestRootStyle(t *testing.T) {
 		RootStyle(lipgloss.NewStyle().Background(lipgloss.Color("#5A56E0"))).
 		ItemStyle(lipgloss.NewStyle().Background(lipgloss.Color("#04B575")))
 
-	golden.RequireEqual(t, []byte(tree.String()))
+	golden.RequireEqual(t, []byte(ansi.Strip(tree.String())))
 }
 
 func TestAt(t *testing.T) {
@@ -316,6 +351,28 @@ func TestAt(t *testing.T) {
 	if n := data.At(-1); n != nil {
 		t.Errorf("want nil, got '%s'", n)
 	}
+}
+
+func TestFilterWithoutPredicate(t *testing.T) {
+	data := tree.NewStringData("A", "B")
+	filter := tree.NewFilter(data)
+	check := func() {
+		t.Helper()
+		if got := filter.Length(); got != 2 {
+			t.Errorf("want 2 items, got %d", got)
+		}
+		if got := filter.At(0); got != data.At(0) {
+			t.Errorf("want A, got %v", got)
+		}
+	}
+
+	check()
+	filter.Filter(func(i int) bool { return i == 1 })
+	if got := filter.Length(); got != 1 {
+		t.Errorf("want 1 item, got %d", got)
+	}
+	filter.Filter(nil)
+	check()
 }
 
 func TestFilter(t *testing.T) {
@@ -498,4 +555,63 @@ func TestTypes(t *testing.T) {
 		Child([]string{"Qux", "Quux", "Quuux"})
 
 	golden.RequireEqual(t, []byte(tree.String()))
+}
+
+func TestTreeOffsetAsymmetric(t *testing.T) {
+	// Regression test for #535: Offset(start, end) treats start as "skip N from
+	// the beginning" and end as "skip N from the end". The earlier
+	// implementation swapped them when start > end, which made Offset(2, 1)
+	// behave like Offset(1, 2) — the duckduckgoose example rendered only the
+	// first two Ducks instead of the third Duck and the Goose.
+	tr := tree.New().Child("Duck", "Duck", "Duck", "Goose", "Duck").Offset(2, 1)
+
+	got := tr.String()
+	wantHas := []string{"Duck", "Goose"}
+	for _, w := range wantHas {
+		if !strings.Contains(got, w) {
+			t.Errorf("Offset(2,1) output should contain %q, got:\n%s", w, got)
+		}
+	}
+
+	// The first two Ducks and the final Duck should be hidden.
+	duckCount := strings.Count(got, "Duck")
+	if duckCount != 1 {
+		t.Errorf("Offset(2,1) should leave exactly one Duck visible (index 2), got %d:\n%s", duckCount, got)
+	}
+}
+
+func TestTreeOffsetClampsNegative(t *testing.T) {
+	// Offset(-5, -5) should be equivalent to Offset(0, 0): no skipping.
+	tr := tree.New().Child("a", "b", "c").Offset(-5, -5)
+	got := tr.String()
+	for _, want := range []string{"a", "b", "c"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Offset(-5,-5) should still show %q, got:\n%s", want, got)
+		}
+	}
+}
+
+func TestTreeChildAfterSlice(t *testing.T) {
+	tests := []struct {
+		name     string
+		children []any
+		want     []string
+	}{
+		{"after []string", []any{"a", []string{"b", "c"}, "d"}, []string{"a", "b", "c", "d"}},
+		{"after []any", []any{"a", []any{"b", "c"}, "d"}, []string{"a", "b", "c", "d"}},
+		{"after []any with tree", []any{"a", []any{tree.Root("b"), "c"}, "d"}, []string{"a", "b", "c", "d"}},
+		{"after other types", []any{"a", 0, "d"}, []string{"a", "0", "d"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			children := tree.Root("root").Child(tc.children...).Children()
+			got := make([]string, 0, children.Length())
+			for i := range children.Length() {
+				got = append(got, children.At(i).Value())
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("want children %v, got %v", tc.want, got)
+			}
+		})
+	}
 }

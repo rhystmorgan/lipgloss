@@ -1,15 +1,18 @@
 package lipgloss
 
 import (
+	"image/color"
 	"strings"
 	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/cellbuf"
-	"github.com/muesli/termenv"
 )
 
-const tabWidthDefault = 4
+const (
+	// NBSP is the non-breaking space rune.
+	NBSP            = '\u00A0'
+	tabWidthDefault = 4
+)
 
 // Property for a key.
 type propKey int64
@@ -19,7 +22,6 @@ const (
 	// Boolean props come first.
 	boldKey propKey = 1 << iota
 	italicKey
-	underlineKey
 	strikethroughKey
 	reverseKey
 	blinkKey
@@ -29,8 +31,10 @@ const (
 	colorWhitespaceKey
 
 	// Non-boolean props.
+	underlineKey
 	foregroundKey
 	backgroundKey
+	underlineColorKey
 	widthKey
 	heightKey
 	alignHorizontalKey
@@ -41,6 +45,7 @@ const (
 	paddingRightKey
 	paddingBottomKey
 	paddingLeftKey
+	paddingCharKey
 
 	// Margins.
 	marginTopKey
@@ -48,6 +53,7 @@ const (
 	marginBottomKey
 	marginLeftKey
 	marginBackgroundKey
+	marginCharKey
 
 	// Border runes.
 	borderStyleKey
@@ -63,6 +69,8 @@ const (
 	borderRightForegroundKey
 	borderBottomForegroundKey
 	borderLeftForegroundKey
+	borderForegroundBlendKey
+	borderForegroundBlendOffsetKey
 
 	// Border background colors.
 	borderTopBackgroundKey
@@ -70,18 +78,16 @@ const (
 	borderBottomBackgroundKey
 	borderLeftBackgroundKey
 
-	// Border Decoration
-	borderTopDecorationKey
-	borderBottomDecorationKey
-	borderRightDecorationKey
-	borderLeftDecorationKey
-
 	inlineKey
 	maxWidthKey
 	maxHeightKey
 	tabWidthKey
 
 	transformKey
+
+	// Hyperlink.
+	linkKey
+	linkParamsKey
 )
 
 // props is a set of properties.
@@ -102,35 +108,53 @@ func (p props) has(k propKey) bool {
 	return p&props(k) != 0
 }
 
-// NewStyle returns a new, empty Style. While it's syntactic sugar for the
-// Style{} primitive, it's recommended to use this function for creating styles
-// in case the underlying implementation changes. It takes an optional string
-// value to be set as the underlying string value for this style.
-func NewStyle() Style {
-	return renderer.NewStyle()
-}
+// Underline is the style of the underline.
+//
+// Caveats:
+// - Not all terminals support all underline styles.
+// - Some terminals may render unsupported styles as standard underlines.
+// - Terminal themes may affect the visibility of different underline styles.
+type Underline = ansi.Underline
+
+const (
+	// UnderlineNone is no underline.
+	UnderlineNone = ansi.UnderlineNone
+	// UnderlineSingle is a single underline. This is the default when underline is enabled.
+	UnderlineSingle = ansi.UnderlineSingle
+	// UnderlineDouble is a double underline.
+	UnderlineDouble = ansi.UnderlineDouble
+	// UnderlineCurly is a curly underline.
+	UnderlineCurly = ansi.UnderlineCurly
+	// UnderlineDotted is a dotted underline.
+	UnderlineDotted = ansi.UnderlineDotted
+	// UnderlineDashed is a dashed underline.
+	UnderlineDashed = ansi.UnderlineDashed
+)
 
 // NewStyle returns a new, empty Style. While it's syntactic sugar for the
-// Style{} primitive, it's recommended to use this function for creating styles
-// in case the underlying implementation changes. It takes an optional string
-// value to be set as the underlying string value for this style.
-func (r *Renderer) NewStyle() Style {
-	s := Style{r: r}
-	return s
+// [Style]{} primitive, it's recommended to use this function for creating styles
+// in case the underlying implementation changes.
+func NewStyle() Style {
+	return Style{}
 }
 
 // Style contains a set of rules that comprise a style as a whole.
 type Style struct {
-	r     *Renderer
 	props props
 	value string
 
+	// hyperlink
+	link, linkParams string
+
 	// we store bool props values here
-	attrs int
+	attrs int64
 
 	// props that have values
-	fgColor TerminalColor
-	bgColor TerminalColor
+	fgColor color.Color
+	bgColor color.Color
+	ulColor color.Color
+
+	ul Underline
 
 	width  int
 	height int
@@ -142,27 +166,26 @@ type Style struct {
 	paddingRight  int
 	paddingBottom int
 	paddingLeft   int
+	paddingChar   rune
 
 	marginTop     int
 	marginRight   int
 	marginBottom  int
 	marginLeft    int
-	marginBgColor TerminalColor
+	marginBgColor color.Color
+	marginChar    rune
 
-	borderStyle         Border
-	borderTopFgColor    TerminalColor
-	borderRightFgColor  TerminalColor
-	borderBottomFgColor TerminalColor
-	borderLeftFgColor   TerminalColor
-	borderTopBgColor    TerminalColor
-	borderRightBgColor  TerminalColor
-	borderBottomBgColor TerminalColor
-	borderLeftBgColor   TerminalColor
-
-	borderTopFunc       []interface{}
-	borderBottomFunc []interface{}
-	borderLeftFunc     []interface{}
-	borderRightFunc   []interface{}
+	borderStyle                 Border
+	borderTopFgColor            color.Color
+	borderRightFgColor          color.Color
+	borderBottomFgColor         color.Color
+	borderLeftFgColor           color.Color
+	borderBlendFgColor          []color.Color
+	borderForegroundBlendOffset int
+	borderTopBgColor            color.Color
+	borderRightBgColor          color.Color
+	borderBottomBgColor         color.Color
+	borderLeftBgColor           color.Color
 
 	maxWidth  int
 	maxHeight int
@@ -178,10 +201,10 @@ func joinString(strs ...string) string {
 }
 
 // SetString sets the underlying string value for this style. To render once
-// the underlying string is set, use the Style.String. This method is
+// the underlying string is set, use the [Style.String]. This method is
 // a convenience for cases when having a stringer implementation is handy, such
 // as when using fmt.Sprintf. You can also simply define a style and render out
-// strings directly with Style.Render.
+// strings directly with [Style.Render].
 func (s Style) SetString(strs ...string) Style {
 	s.value = joinString(strs...)
 	return s
@@ -243,9 +266,6 @@ func (s Style) Inherit(i Style) Style {
 
 // Render applies the defined style formatting to a given string.
 func (s Style) Render(strs ...string) string {
-	if s.r == nil {
-		s.r = renderer
-	}
 	if s.value != "" {
 		strs = append([]string{s.value}, strs...)
 	}
@@ -253,14 +273,12 @@ func (s Style) Render(strs ...string) string {
 	var (
 		str = joinString(strs...)
 
-		p            = s.r.ColorProfile()
-		te           = p.String()
-		teSpace      = p.String()
-		teWhitespace = p.String()
+		te           ansi.Style
+		teSpace      ansi.Style
+		teWhitespace ansi.Style
 
 		bold          = s.getAsBool(boldKey, false)
 		italic        = s.getAsBool(italicKey, false)
-		underline     = s.getAsBool(underlineKey, false)
 		strikethrough = s.getAsBool(strikethroughKey, false)
 		reverse       = s.getAsBool(reverseKey, false)
 		blink         = s.getAsBool(blinkKey, false)
@@ -268,7 +286,9 @@ func (s Style) Render(strs ...string) string {
 
 		fg = s.getAsColor(foregroundKey)
 		bg = s.getAsColor(backgroundKey)
+		ul = s.getAsColor(underlineColorKey)
 
+		underline       = s.ul != UnderlineNone
 		width           = s.getAsInt(widthKey)
 		height          = s.getAsInt(heightKey)
 		horizontalAlign = s.getAsPosition(alignHorizontalKey)
@@ -278,6 +298,9 @@ func (s Style) Render(strs ...string) string {
 		rightPadding  = s.getAsInt(paddingRightKey)
 		bottomPadding = s.getAsInt(paddingBottomKey)
 		leftPadding   = s.getAsInt(paddingLeftKey)
+
+		horizontalBorderSize = s.GetHorizontalBorderSize()
+		verticalBorderSize   = s.GetVerticalBorderSize()
 
 		colorWhitespace = s.getAsBool(colorWhitespaceKey, true)
 		inline          = s.getAsBool(inlineKey, false)
@@ -295,6 +318,8 @@ func (s Style) Render(strs ...string) string {
 		useSpaceStyler = (underline && !underlineSpaces) || (strikethrough && !strikethroughSpaces) || underlineSpaces || strikethroughSpaces
 
 		transform = s.getAsTransform(transformKey)
+
+		link, linkParams = s.GetHyperlink()
 	)
 
 	if transform != nil {
@@ -305,62 +330,68 @@ func (s Style) Render(strs ...string) string {
 		return s.maybeConvertTabs(str)
 	}
 
-	// Enable support for ANSI on the legacy Windows cmd.exe console. This is a
-	// no-op on non-Windows systems and on Windows runs only once.
-	enableLegacyWindowsANSI()
-
 	if bold {
 		te = te.Bold()
 	}
 	if italic {
-		te = te.Italic()
+		te = te.Italic(true)
 	}
 	if underline {
-		te = te.Underline()
+		te = te.Underline(true)
 	}
 	if reverse {
-		teWhitespace = teWhitespace.Reverse()
-		te = te.Reverse()
+		teWhitespace = teWhitespace.Reverse(true)
+		te = te.Reverse(true)
 	}
 	if blink {
-		te = te.Blink()
+		te = te.Blink(true)
 	}
 	if faint {
 		te = te.Faint()
 	}
 
 	if fg != noColor {
-		te = te.Foreground(fg.color(s.r))
+		te = te.ForegroundColor(fg)
 		if styleWhitespace {
-			teWhitespace = teWhitespace.Foreground(fg.color(s.r))
+			teWhitespace = teWhitespace.ForegroundColor(fg)
 		}
 		if useSpaceStyler {
-			teSpace = teSpace.Foreground(fg.color(s.r))
+			teSpace = teSpace.ForegroundColor(fg)
 		}
 	}
 
 	if bg != noColor {
-		te = te.Background(bg.color(s.r))
+		te = te.BackgroundColor(bg)
 		if colorWhitespace {
-			teWhitespace = teWhitespace.Background(bg.color(s.r))
+			teWhitespace = teWhitespace.BackgroundColor(bg)
 		}
 		if useSpaceStyler {
-			teSpace = teSpace.Background(bg.color(s.r))
+			teSpace = teSpace.BackgroundColor(bg)
+		}
+	}
+
+	if ul != noColor {
+		te = te.UnderlineColor(ul)
+		if colorWhitespace {
+			teWhitespace = teWhitespace.UnderlineColor(ul)
+		}
+		if useSpaceStyler {
+			teSpace = teSpace.UnderlineColor(ul)
 		}
 	}
 
 	if underline {
-		te = te.Underline()
+		te = te.UnderlineStyle(s.ul)
 	}
 	if strikethrough {
-		te = te.CrossOut()
+		te = te.Strikethrough(true)
 	}
 
 	if underlineSpaces {
-		teSpace = teSpace.Underline()
+		teSpace = teSpace.Underline(true)
 	}
 	if strikethroughSpaces {
-		teSpace = teSpace.CrossOut()
+		teSpace = teSpace.Strikethrough(true)
 	}
 
 	// Potentially convert tabs to spaces
@@ -368,59 +399,90 @@ func (s Style) Render(strs ...string) string {
 	// carriage returns can cause strange behaviour when rendering.
 	str = strings.ReplaceAll(str, "\r\n", "\n")
 
-	// Strip newlines in single line mode
+	// Strip newlines in single line mode. Replace with a space so that
+	// words on separate lines stay separated when collapsed onto one
+	// line (e.g. "hello\nworld" -> "hello world", not "helloworld").
 	if inline {
-		str = strings.ReplaceAll(str, "\n", "")
+		str = strings.ReplaceAll(str, "\n", " ")
 	}
+
+	// Include borders in block size.
+	width -= horizontalBorderSize
+	height -= verticalBorderSize
 
 	// Word wrap
 	if !inline && width > 0 {
 		wrapAt := width - leftPadding - rightPadding
-		str = cellbuf.Wrap(str, wrapAt, "")
+		str = Wrap(str, wrapAt, "")
 	}
 
 	// Render core text
 	{
 		var b strings.Builder
 
-		l := strings.Split(str, "\n")
-		for i := range l {
+		isFirst := true
+		for line := range strings.SplitSeq(str, "\n") {
+			if isFirst {
+				isFirst = false
+			} else {
+				b.WriteRune('\n')
+			}
 			if useSpaceStyler {
-				// Look for spaces and apply a different styler
-				for _, r := range l[i] {
-					if unicode.IsSpace(r) {
-						b.WriteString(teSpace.Styled(string(r)))
-						continue
+				// Look for spaces and apply a different styler, while passing
+				// through any ANSI escape sequences already present in the line
+				// so they are not mangled (e.g. when rendering an
+				// already-styled string).
+				// See https://github.com/charmbracelet/lipgloss/issues/233.
+				var state byte
+				for len(line) > 0 {
+					seq, width, n, newState := ansi.DecodeSequence(line, state, nil)
+					if n == 0 {
+						break
 					}
-					b.WriteString(te.Styled(string(r)))
+					switch {
+					case width == 0:
+						// Control or escape sequence: emit verbatim, unstyled.
+						b.WriteString(seq)
+					case isSpaceSequence(seq):
+						b.WriteString(teSpace.Styled(seq))
+					default:
+						b.WriteString(te.Styled(seq))
+					}
+					line = line[n:]
+					state = newState
 				}
 			} else {
-				b.WriteString(te.Styled(l[i]))
-			}
-			if i != len(l)-1 {
-				b.WriteRune('\n')
+				b.WriteString(te.Styled(line))
 			}
 		}
 
 		str = b.String()
+
+		if len(link) > 0 {
+			str = ansi.SetHyperlink(link, linkParams) + str + ansi.ResetHyperlink()
+		}
 	}
 
 	// Padding
 	if !inline { //nolint:nestif
+		padChar := s.paddingChar
+		if padChar == 0 {
+			padChar = ' '
+		}
 		if leftPadding > 0 {
-			var st *termenv.Style
+			var st *ansi.Style
 			if colorWhitespace || styleWhitespace {
 				st = &teWhitespace
 			}
-			str = padLeft(str, leftPadding, st)
+			str = padLeft(str, leftPadding, st, padChar)
 		}
 
 		if rightPadding > 0 {
-			var st *termenv.Style
+			var st *ansi.Style
 			if colorWhitespace || styleWhitespace {
 				st = &teWhitespace
 			}
-			str = padRight(str, rightPadding, st)
+			str = padRight(str, rightPadding, st, padChar)
 		}
 
 		if topPadding > 0 {
@@ -444,7 +506,7 @@ func (s Style) Render(strs ...string) string {
 		numLines := strings.Count(str, "\n")
 
 		if numLines != 0 || width != 0 {
-			var st *termenv.Style
+			var st *ansi.Style
 			if colorWhitespace || styleWhitespace {
 				st = &teWhitespace
 			}
@@ -480,6 +542,17 @@ func (s Style) Render(strs ...string) string {
 	return str
 }
 
+// isSpaceSequence reports whether the given grapheme consists solely of
+// whitespace runes.
+func isSpaceSequence(s string) bool {
+	for _, r := range s {
+		if !unicode.IsSpace(r) {
+			return false
+		}
+	}
+	return s != ""
+}
+
 func (s Style) maybeConvertTabs(str string) string {
 	tw := tabWidthDefault
 	if s.isSet(tabWidthKey) {
@@ -502,28 +575,36 @@ func (s Style) applyMargins(str string, inline bool) string {
 		bottomMargin = s.getAsInt(marginBottomKey)
 		leftMargin   = s.getAsInt(marginLeftKey)
 
-		styler termenv.Style
+		style ansi.Style
 	)
 
 	bgc := s.getAsColor(marginBackgroundKey)
 	if bgc != noColor {
-		styler = styler.Background(bgc.color(s.r))
+		style = style.BackgroundColor(bgc)
 	}
 
 	// Add left and right margin
-	str = padLeft(str, leftMargin, &styler)
-	str = padRight(str, rightMargin, &styler)
+	marginChar := s.marginChar
+	if marginChar == 0 {
+		marginChar = ' '
+	}
+	str = padLeft(str, leftMargin, &style, marginChar)
+	str = padRight(str, rightMargin, &style, marginChar)
 
 	// Top/bottom margin
 	if !inline {
 		_, width := getLines(str)
 		spaces := strings.Repeat(" ", width)
 
+		// Style each margin line on its own so the reset lands before the
+		// newline, not at the start of the next line (see #115).
 		if topMargin > 0 {
-			str = styler.Styled(strings.Repeat(spaces+"\n", topMargin)) + str
+			line := style.Styled(spaces)
+			str = strings.Repeat(line+"\n", topMargin) + str
 		}
 		if bottomMargin > 0 {
-			str += styler.Styled(strings.Repeat("\n"+spaces, bottomMargin))
+			line := style.Styled(spaces)
+			str += strings.Repeat("\n"+line, bottomMargin)
 		}
 	}
 
@@ -531,45 +612,57 @@ func (s Style) applyMargins(str string, inline bool) string {
 }
 
 // Apply left padding.
-func padLeft(str string, n int, style *termenv.Style) string {
-	return pad(str, -n, style)
+func padLeft(str string, n int, style *ansi.Style, r rune) string {
+	return pad(str, -n, style, r)
 }
 
 // Apply right padding.
-func padRight(str string, n int, style *termenv.Style) string {
-	return pad(str, n, style)
+func padRight(str string, n int, style *ansi.Style, r rune) string {
+	return pad(str, n, style, r)
 }
 
 // pad adds padding to either the left or right side of a string.
 // Positive values add to the right side while negative values
 // add to the left side.
-func pad(str string, n int, style *termenv.Style) string {
+// r is the rune to use for padding. We use " " for margins and
+// "\u00A0" for padding so that the padding is preserved when the
+// string is copied and pasted.
+func pad(str string, n int, style *ansi.Style, r rune) string {
 	if n == 0 {
 		return str
 	}
 
-	sp := strings.Repeat(" ", abs(n))
+	sp := strings.Repeat(string(r), abs(n))
 	if style != nil {
 		sp = style.Styled(sp)
 	}
 
-	b := strings.Builder{}
-	l := strings.Split(str, "\n")
+	lines := strings.Count(str, "\n") + 1
+	if lines == 1 {
+		if n > 0 {
+			return str + sp
+		}
+		return sp + str
+	}
 
-	for i := range l {
+	var b strings.Builder
+	b.Grow(len(str) + lines*len(sp))
+	isFirst := true
+	for line := range strings.SplitSeq(str, "\n") {
+		if isFirst {
+			isFirst = false
+		} else {
+			b.WriteRune('\n')
+		}
 		switch {
 		// pad right
 		case n > 0:
-			b.WriteString(l[i])
+			b.WriteString(line)
 			b.WriteString(sp)
 		// pad left
 		default:
 			b.WriteString(sp)
-			b.WriteString(l[i])
-		}
-
-		if i != len(l)-1 {
-			b.WriteRune('\n')
+			b.WriteString(line)
 		}
 	}
 

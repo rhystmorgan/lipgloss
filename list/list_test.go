@@ -5,12 +5,11 @@ import (
 	"testing"
 	"unicode"
 
+	"charm.land/lipgloss/v2"
+	"charm.land/lipgloss/v2/list"
+	"charm.land/lipgloss/v2/tree"
 	"github.com/aymanbagabas/go-udiff"
-	"github.com/charmbracelet/lipgloss"
-	"github.com/charmbracelet/lipgloss/list"
-	"github.com/charmbracelet/lipgloss/tree"
 	"github.com/charmbracelet/x/exp/golden"
-	"github.com/muesli/termenv"
 )
 
 // XXX: can't write multi-line examples if the underlying string uses
@@ -59,7 +58,6 @@ func TestSublistItems(t *testing.T) {
 }
 
 func TestComplexSublist(t *testing.T) {
-	lipgloss.SetColorProfile(termenv.Ascii)
 	style1 := lipgloss.NewStyle().
 		Foreground(lipgloss.Color("99")).
 		PaddingRight(1)
@@ -81,11 +79,13 @@ func TestComplexSublist(t *testing.T) {
 		Item(
 			list.New().
 				EnumeratorStyle(style2).
+				IndenterStyle(style2).
 				Enumerator(list.Alphabet).
 				Item("foo").
 				Item("Deeper").
 				Item(
 					list.New().
+						IndenterStyle(style1).
 						EnumeratorStyle(style1).
 						Enumerator(list.Arabic).
 						Item("a").
@@ -94,6 +94,7 @@ func TestComplexSublist(t *testing.T) {
 						Item(
 							list.New().
 								Enumerator(list.Asterisk).
+								IndenterStyle(style2).
 								EnumeratorStyle(style2).
 								Item("sus").
 								Item("d minor").
@@ -101,6 +102,7 @@ func TestComplexSublist(t *testing.T) {
 								Item("One ore level, with another renderer").
 								Item(
 									list.New().
+										IndenterStyle(style1).
 										EnumeratorStyle(style1).
 										Enumerator(list.Dash).
 										Item("a\nmultine\nstring").
@@ -110,12 +112,14 @@ func TestComplexSublist(t *testing.T) {
 										Item(
 
 											tree.New().
+												IndenterStyle(style2).
 												EnumeratorStyle(style2).
 												Child("another\nmultine\nstring").
 												Child("something").
 												Child("a subtree").
 												Child(
 													tree.New().
+														IndenterStyle(style2).
 														EnumeratorStyle(style2).
 														Child("yup").
 														Child("many itens").
@@ -301,6 +305,12 @@ func TestBullet(t *testing.T) {
 		{list.Alphabet, 702, "AAA"},
 		{list.Alphabet, 801, "ADV"},
 		{list.Alphabet, 1000, "ALM"},
+		{list.Alphabet, 1351, "AYZ"},
+		{list.Alphabet, 1352, "AZA"},
+		{list.Alphabet, 1377, "AZZ"},
+		{list.Alphabet, 1378, "BAA"},
+		{list.Alphabet, 18277, "ZZZ"},
+		{list.Alphabet, 18278, "AAAA"},
 		{list.Roman, 0, "I"},
 		{list.Roman, 25, "XXVI"},
 		{list.Roman, 26, "XXVII"},
@@ -340,6 +350,47 @@ func TestSubListItems2(t *testing.T) {
 	)
 
 	golden.RequireEqual(t, []byte(l.String()))
+}
+
+func TestListStyleNilFuncs(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		setup func(*list.List) *list.List
+		want  string
+	}{
+		{
+			name:  "ItemStyleFunc",
+			setup: func(l *list.List) *list.List { return l.ItemStyleFunc(nil) },
+			want:  "• Foo\n  • Bar\n• Baz",
+		},
+		{
+			name:  "EnumeratorStyleFunc",
+			setup: func(l *list.List) *list.List { return l.EnumeratorStyleFunc(nil) },
+			want:  "•Foo\n  • Bar\n•Baz",
+		},
+		{
+			name:  "IndenterStyleFunc",
+			setup: func(l *list.List) *list.List { return l.IndenterStyleFunc(nil) },
+			want:  "• Foo\n • Bar\n• Baz",
+		},
+		{
+			name: "all",
+			setup: func(l *list.List) *list.List {
+				return l.ItemStyleFunc(nil).EnumeratorStyleFunc(nil).IndenterStyleFunc(nil)
+			},
+			want: "•Foo\n • Bar\n•Baz",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			l := tt.setup(list.New("Foo", list.New("Bar"), "Baz"))
+			assertEqual(t, tt.want, l.String())
+		})
+	}
 }
 
 // assertEqual verifies the strings are equal, assuming its terminal output.

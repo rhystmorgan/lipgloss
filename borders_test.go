@@ -6,94 +6,95 @@ import (
 	"github.com/rivo/uniseg"
 )
 
-func TestStyle_GetBorderSizes(t *testing.T) {
-	tests := []struct {
-		name  string
-		style Style
-		wantX int
-		wantY int
+func BenchmarkBorderRendering(b *testing.B) {
+	dimensions := []struct {
+		name   string
+		width  int
+		height int
 	}{
-		{
-			name:  "Default style",
-			style: NewStyle(),
-			wantX: 0,
-			wantY: 0,
-		},
-		{
-			name:  "Border(NormalBorder())",
-			style: NewStyle().Border(NormalBorder()),
-			wantX: 2,
-			wantY: 2,
-		},
-		{
-			name:  "Border(NormalBorder(), true)",
-			style: NewStyle().Border(NormalBorder(), true),
-			wantX: 2,
-			wantY: 2,
-		},
-		{
-			name:  "Border(NormalBorder(), true, false)",
-			style: NewStyle().Border(NormalBorder(), true, false),
-			wantX: 0,
-			wantY: 2,
-		},
-		{
-			name:  "Border(NormalBorder(), true, true, false)",
-			style: NewStyle().Border(NormalBorder(), true, true, false),
-			wantX: 2,
-			wantY: 1,
-		},
-		{
-			name:  "Border(NormalBorder(), true, true, false, false)",
-			style: NewStyle().Border(NormalBorder(), true, true, false, false),
-			wantX: 1,
-			wantY: 1,
-		},
-		{
-			name:  "BorderTop(true).BorderStyle(NormalBorder())",
-			style: NewStyle().BorderTop(true).BorderStyle(NormalBorder()),
-			wantX: 0,
-			wantY: 1,
-		},
-		{
-			name:  "BorderStyle(NormalBorder())",
-			style: NewStyle().BorderStyle(NormalBorder()),
-			wantX: 2,
-			wantY: 2,
-		},
-		{
-			name:  "Custom BorderStyle",
-			style: NewStyle().BorderStyle(Border{Left: "123456789"}),
-			wantX: 1, // left and right borders are laid out vertically, one rune per row
-			wantY: 0,
-		},
+		{"10x5", 10, 5},
+		{"20x10", 20, 10},
+		{"40x20", 40, 15},
+		{"80x40", 80, 20},
+		{"120x60", 120, 25},
+		{"160x80", 160, 30},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			gotX := tt.style.GetHorizontalBorderSize()
-			if gotX != tt.wantX {
-				t.Errorf("Style.GetHorizontalBorderSize() got %d, want %d", gotX, tt.wantX)
-			}
+	for _, dim := range dimensions {
+		b.Run(dim.name, func(b *testing.B) {
+			style := NewStyle().
+				Border(RoundedBorder(), true).
+				Foreground(Color("#ffffff")).
+				Background(Color("#000000")).
+				Width(dim.width).
+				Height(dim.height)
 
-			gotY := tt.style.GetVerticalBorderSize()
-			if gotY != tt.wantY {
-				t.Errorf("Style.GetVerticalBorderSize() got %d, want %d", gotY, tt.wantY)
+			b.ResetTimer()
+			for b.Loop() {
+				_ = style.Render("")
 			}
+		})
+	}
+}
 
-			gotX = tt.style.GetHorizontalFrameSize()
-			if gotX != tt.wantX {
-				t.Errorf("Style.GetHorizontalFrameSize() got %d, want %d", gotX, tt.wantX)
+func BenchmarkBorderBlend(b *testing.B) {
+	dimensions := []struct {
+		name   string
+		width  int
+		height int
+	}{
+		{"10x5", 10, 5},
+		{"20x10", 20, 10},
+		{"40x20", 40, 15},
+		{"80x40", 80, 20},
+		{"120x60", 120, 25},
+		{"160x80", 160, 30},
+	}
+
+	for _, dim := range dimensions {
+		b.Run(dim.name, func(b *testing.B) {
+			style := NewStyle().
+				Border(RoundedBorder(), true).
+				BorderForegroundBlend(
+					Color("#00FA68"),
+					Color("#9900FF"),
+					Color("#ED5353"),
+				).
+				Width(dim.width).
+				Height(dim.height)
+
+			b.ResetTimer()
+			for b.Loop() {
+				_ = style.Render("")
 			}
+		})
+	}
+}
 
-			gotY = tt.style.GetVerticalFrameSize()
-			if gotY != tt.wantY {
-				t.Errorf("Style.GetVerticalFrameSize() got %d, want %d", gotY, tt.wantY)
-			}
+func BenchmarkBorderRenderingNoColors(b *testing.B) {
+	dimensions := []struct {
+		name   string
+		width  int
+		height int
+	}{
+		{"10x5", 10, 5},
+		{"20x10", 20, 10},
+		{"40x20", 40, 15},
+		{"80x40", 80, 20},
+		{"120x60", 120, 25},
+		{"160x80", 160, 30},
+	}
 
-			gotX, gotY = tt.style.GetFrameSize()
-			if gotX != tt.wantX || gotY != tt.wantY {
-				t.Errorf("Style.GetFrameSize() got (%d, %d), want (%d, %d)", gotX, gotY, tt.wantX, tt.wantY)
+	for _, dim := range dimensions {
+		b.Run(dim.name, func(b *testing.B) {
+			style := NewStyle().
+				Border(RoundedBorder(), true).
+				Width(dim.width).
+				Height(dim.height)
+
+			b.ResetTimer()
+			for b.Loop() {
+				_ = style.Render("")
 			}
 		})
 	}
@@ -222,354 +223,11 @@ func maxRuneWidthOld(str string) int {
 	return width
 }
 
-func TestBorderFunc(t *testing.T) {
-
-	tt := []struct {
-		name     string
-		text     string
-		style    Style
-		expected string
-	}{
-		{
-			name: "trunc all string",
-			text: "",
-			style: NewStyle().
-				Width(16).
-				Border(NormalBorder()).
-				BorderDecoration(NewBorderDecoration(BorderTop, Left, "LeftLeftLeftLeft")).
-				BorderDecoration(NewBorderDecoration(BorderTop, Center, "CenterCenterCenter")).
-				BorderDecoration(NewBorderDecoration(BorderTop, Right, "RightRightRightRight")),
-			expected: `┌LeftL─Cent─Right┐
-│                │
-└────────────────┘`,
-		},
-		{
-			name: "top left title string",
-			text: "",
-			style: NewStyle().
-				Width(10).
-				Border(NormalBorder()).
-				BorderDecoration(NewBorderDecoration(BorderTop, Left, "TITLE")),
-			expected: `┌TITLE─────┐
-│          │
-└──────────┘`,
-		},
-		{
-			name: "top left title stringer",
-			text: "",
-			style: NewStyle().
-				Width(10).
-				Border(NormalBorder()).
-				BorderDecoration(NewBorderDecoration(BorderTop, Left, NewStyle().SetString("TITLE").String)),
-			expected: `┌TITLE─────┐
-│          │
-└──────────┘`,
-		},
-		{
-			name: "top left very long title stringer",
-			text: "",
-			style: NewStyle().
-				Width(10).
-				Border(NormalBorder()).
-				BorderDecoration(NewBorderDecoration(BorderTop, Left, NewStyle().SetString("TitleTitleTitle").String)),
-			expected: `┌TitleTitle┐
-│          │
-└──────────┘`,
-		},
-		{
-			name: "top left title",
-			text: "",
-			style: NewStyle().
-				Width(10).
-				Border(NormalBorder()).
-				BorderDecoration(NewBorderDecoration(
-					BorderTop,
-					Left,
-					func(width int, middle string) string {
-						return "TITLE"
-					},
-				)),
-			expected: `┌TITLE─────┐
-│          │
-└──────────┘`,
-		},
-		{
-			name: "top center title",
-			text: "",
-			style: NewStyle().
-				Width(10).
-				Border(NormalBorder()).
-				BorderDecoration(NewBorderDecoration(
-					BorderTop,
-					Center,
-					func(width int, middle string) string {
-						return "TITLE"
-					},
-				)),
-			expected: `┌──TITLE───┐
-│          │
-└──────────┘`,
-		},
-		{
-			name: "top center title even",
-			text: "",
-			style: NewStyle().
-				Width(11).
-				Border(NormalBorder()).
-				BorderDecoration(NewBorderDecoration(
-					BorderTop,
-					Center,
-					func(width int, middle string) string {
-						return "TITLE"
-					},
-				)),
-			expected: `┌───TITLE───┐
-│           │
-└───────────┘`,
-		},
-		{
-			name: "top right title",
-			text: "",
-			style: NewStyle().
-				Width(10).
-				Border(NormalBorder()).
-				BorderDecoration(NewBorderDecoration(
-					BorderTop,
-					Right,
-					func(width int, middle string) string {
-						return "TITLE"
-					},
-				)),
-			expected: `┌─────TITLE┐
-│          │
-└──────────┘`,
-		},
-		{
-			name: "bottom left title",
-			text: "",
-			style: NewStyle().
-				Width(10).
-				Border(NormalBorder()).
-				BorderDecoration(NewBorderDecoration(
-					BorderBottom,
-					Left,
-					func(width int, middle string) string {
-						return "STATUS"
-					},
-				)),
-			expected: `┌──────────┐
-│          │
-└STATUS────┘`,
-		},
-		{
-			name: "bottom center title",
-			text: "",
-			style: NewStyle().
-				Width(10).
-				Border(NormalBorder()).
-				BorderDecoration(NewBorderDecoration(
-					BorderBottom,
-					Center,
-					func(width int, middle string) string {
-						return "STATUS"
-					},
-				)),
-			expected: `┌──────────┐
-│          │
-└──STATUS──┘`,
-		},
-		{
-			name: "bottom center title odd",
-			text: "",
-			style: NewStyle().
-				Width(11).
-				Border(NormalBorder()).
-				BorderDecoration(NewBorderDecoration(
-					BorderBottom,
-					Center,
-					func(width int, middle string) string {
-						return "STATUS"
-					},
-				)),
-			expected: `┌───────────┐
-│           │
-└──STATUS───┘`,
-		},
-		{
-			name: "bottom right title",
-			text: "",
-			style: NewStyle().
-				Width(10).
-				Border(NormalBorder()).
-				BorderDecoration(NewBorderDecoration(
-					BorderBottom,
-					Right,
-					func(width int, middle string) string {
-						return "STATUS"
-					},
-				)),
-			expected: `┌──────────┐
-│          │
-└────STATUS┘`,
-		},
-		{
-			name: "bottom right padded title",
-			text: "",
-			style: NewStyle().
-				Width(12).
-				Border(NormalBorder()).
-				BorderDecoration(NewBorderDecoration(
-					BorderBottom,
-					Right,
-					func(width int, middle string) string {
-						return "│STATUS│" + middle
-					},
-				)),
-			expected: `┌────────────┐
-│            │
-└───│STATUS│─┘`,
-		},
-	}
-
-	for i, tc := range tt {
-		res := tc.style.Render(tc.text)
-		if res != tc.expected {
-			t.Errorf("Test %d, expected:\n\n`%s`\n`%s`\n\nActual output:\n\n`%s`\n`%s`\n\n",
-				i, tc.expected, formatEscapes(tc.expected),
-				res, formatEscapes(res))
-		}
-	}
-
-}
-
-func TestBorders(t *testing.T) {
-	tt := []struct {
-		name     string
-		text     string
-		style    Style
-		expected string
-	}{
-		{
-			name:  "border with width",
-			text:  "",
-			style: NewStyle().Width(10).Border(NormalBorder()),
-			expected: `┌──────────┐
-│          │
-└──────────┘`,
-		},
-		{
-			name:  "top center title",
-			text:  "HELLO",
-			style: NewStyle().Border(NormalBorder()),
-			expected: `┌─────┐
-│HELLO│
-└─────┘`,
-		},
-	}
-
-	for i, tc := range tt {
-		res := tc.style.Render(tc.text)
-		if res != tc.expected {
-			t.Errorf("Test %d, expected:\n\n`%s`\n`%s`\n\nActual output:\n\n`%s`\n`%s`\n\n",
-				i, tc.expected, formatEscapes(tc.expected),
-				res, formatEscapes(res))
-		}
-	}
-
-}
-
-func TestTruncateWidths(t *testing.T) {
-
-	tt := []struct {
-		name     string
-		widths   [3]int
-		width    int
-		expected [3]int
-	}{
-		{
-			name:     "lll-cc-rrr",
-			widths:   [3]int{10, 10, 10},
-			width:    10,
-			expected: [3]int{3, 2, 3},
-		},
-		{
-			name:     "lll-ccc-rrr",
-			widths:   [3]int{10, 10, 10},
-			width:    12,
-			expected: [3]int{3, 3, 4},
-		},
-		{
-			name:     "lllll-rrrr",
-			widths:   [3]int{10, 0, 10},
-			width:    10,
-			expected: [3]int{5, 0, 4},
-		},
-		{
-			name:     "lllllll-rr",
-			widths:   [3]int{10, 0, 2},
-			width:    10,
-			expected: [3]int{7, 0, 2},
-		},
-		{
-			name:     "ll-rrrrrrr",
-			widths:   [3]int{2, 0, 20},
-			width:    10,
-			expected: [3]int{2, 0, 7},
-		},
-		{
-			name:     "lll-cc----",
-			widths:   [3]int{10, 10, 0},
-			width:    10,
-			expected: [3]int{3, 2, 0},
-		},
-		{
-			name:     "----cc-rrr",
-			widths:   [3]int{0, 10, 10},
-			width:    10,
-			expected: [3]int{0, 3, 3},
-		},
-	}
-
-	for i, tc := range tt {
-		var result [3]int
-
-		result[0], result[1], result[2] = truncateWidths(tc.widths[0], tc.widths[1], tc.widths[2], tc.width)
-		if result != tc.expected {
-			t.Errorf("Test %d, expected:`%v`Actual output:`%v`", i, tc.expected, result)
-		}
-	}
-
-}
-
-func TestSplitStyledString(t *testing.T) {
-
-	tt := []struct {
-		input    string
-		expected []string
-	}{
-		{
-			input:    "abc",
-			expected: []string{"a", "b", "c"},
-		},
-		{
-			input:    "\x1b[41mabc\x1b[0m",
-			expected: []string{"\x1b[41ma\x1b[0m", "\x1b[41mb\x1b[0m", "\x1b[41mc\x1b[0m"},
-		},
-		{
-			input:    "VERTICAL",
-			expected: []string{"V", "E", "R", "T", "I", "C", "A", "L"},
-		},
-	}
-
-	for i, tc := range tt {
-		got := splitStyledString(tc.input)
-		if len(got) != len(tc.expected) {
-			t.Errorf("Test %d expected:`%v`Actual output:`%v`", i, tc.expected, got)
-		}
-		for i := range got {
-			if got[i] != tc.expected[i] {
-				t.Errorf("Item %d, expected:`%q`Actual output:`%q`", i, tc.expected[i], got[i])
-			}
-		}
+func TestBorderForegroundBlendNil(t *testing.T) {
+	// Should not panic when stops are all nil
+	style := NewStyle().Border(NormalBorder(), true).BorderForegroundBlend(nil, nil)
+	out := style.Render("test")
+	if out == "" {
+		t.Fatal("expected non-empty output")
 	}
 }

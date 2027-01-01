@@ -1,12 +1,14 @@
 package lipgloss
 
 import (
+	"image/color"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/clipperhouse/displaywidth"
-	"github.com/muesli/termenv"
+	"github.com/rivo/uniseg"
 )
 
 // Border contains a series of values which comprise the various parts of a
@@ -25,145 +27,6 @@ type Border struct {
 	Middle       string
 	MiddleTop    string
 	MiddleBottom string
-}
-
-// BorderSide represents a side of the block. It's used in selection, alignment,
-// joining, placement and so on.
-type BorderSide int
-
-// BorderSide instances.
-const (
-	BorderTop BorderSide = iota
-	BorderRight
-	BorderBottom
-	BorderLeft
-)
-
-// BorderHorizontalFunc is border function that sets horizontal border text
-// at the configured position.
-//
-// It takes the width of the border and the Top/Bottom border string
-// and determines the string for that position.
-//
-// Example:
-//
-//	reverseStyle := lipgloss.NewStyle().Reverse(true)
-//	t := lipgloss.NewStyle().
-//	    Border(lipgloss.NormalBorder()).
-//	    BorderDecoration(lipgloss.NewBorderDecoration(
-//	        lipgloss.BorderTop,
-//	        lipgloss.Center,
-//	        func(w int, m string) string {
-//	            return reverseStyle.Render(" BIG TITLE ")
-//	        },
-//	    )).
-//	    BorderDecoration(lipgloss.NewBorderDecoration(
-//	        lipgloss.BorderBottom,
-//	        lipgloss.Right,
-//	        func(width int, middle string) string {
-//	            return reverseStyle.Render(fmt.Sprintf(" %d/%d ", m.index + 1, m.count)) + middle
-//	        },
-//	    )).
-//	    BorderDecoration(lipgloss.NewBorderDecoration(
-//	        lipgloss.BorderBottom,
-//	        lipgloss.Left,
-//	        func(width int, middle string) string {
-//	            return middle + reverseStyle.Render(fmt.Sprintf("Status: %s", m.status))
-//	        },
-//	    ))
-type BorderHorizontalFunc interface {
-	func(width int, middle string) string
-}
-
-// BorderVerticalFunc is border function that sets vertical border text
-// at the configured position.
-//
-// The first argument is the current row index, the second argument is
-// the height of the border and the third is the Left/Right border string.
-// It should return the border string for the given row.
-//
-// Example:
-//
-//	reverseStyle := lipgloss.NewStyle().Reverse(true)
-//	t := lipgloss.NewStyle().
-//	    Border(lipgloss.NormalBorder()).
-//	    BorderDecoration(lipgloss.NewBorderDecoration(
-//	        lipgloss.BorderLeft,
-//	        lipgloss.Top,
-//	        func(row, height int, m string) string {
-//	            if row % 2 == 1 {
-//	                return "X"
-//	            }
-//	            return m
-//	        },
-//	    )).
-//	    BorderDecoration(lipgloss.NewBorderDecoration(
-//	        lipgloss.BorderRight,
-//	        lipgloss.Top,
-//	        func(row, height int, middle string) string {
-//	            if row == index {
-//	                return "<"
-//	            }
-//	            return middle
-//	        },
-//	    ))
-type BorderVerticalFunc interface {
-	func(row, height int, middle string) string
-}
-
-// BorderDecoration is type used by Border to set text or decorate the border.
-type BorderDecoration struct {
-	side  BorderSide
-	align Position
-	st    interface{}
-}
-
-// BorderDecorator is constraint type for a string or function that is used
-// to decorate a border.
-type BorderDecorator interface {
-	string | func() string | BorderHorizontalFunc | BorderVerticalFunc
-}
-
-// NewBorderDecoration is function that sets creates a decoration for the border.
-//
-// It takes the side of the border (Top|Bottom), the alignment (Left|Center|Right) of the
-// decoration, and the decoration.
-//
-// the decoration can be any of
-//   - string
-//   - func() string
-//   - func(width int, middle string) string  where width is the size of the border and middle
-//     is the border string
-//
-// Example:
-//
-//	reverseStyle := lipgloss.NewStyle().Reverse(true)
-//
-//	t := lipgloss.NewStyle().
-//	    Border(lipgloss.NormalBorder()).
-//	    BorderDecoration(lipgloss.NewBorderDecoration(
-//	        lipgloss.BorderTop,
-//	        lipgloss.Center,
-//	        reverseStyle.Padding(0, 1).Render("BIG TITLE"),
-//	    )).
-//	    BorderDecoration(lipgloss.NewBorderDecoration(
-//	        lipgloss.BorderBottom,
-//	        lipgloss.Right,
-//	        func(width int, middle string) string {
-//	            return reverseStyle.Render(fmt.Sprintf(" %d/%d ", m.index + 1, m.count)) + middle
-//	        },
-//	    )).
-//	    BorderDecoration(lipgloss.NewBorderDecoration(
-//	        lipgloss.BorderBottom,
-//	        lipgloss.Left,
-//	        reverseStyle.SetString(fmt.Sprintf("Status: %s", m.status)).String,
-//	    ))
-func NewBorderDecoration[S BorderDecorator](side BorderSide, align Position, st S) BorderDecoration {
-	return BorderDecoration{
-		align: align,
-		side:  side,
-		st:    st,
-	}
 }
 
 // GetTopSize returns the width of the top border. If borders contain runes of
@@ -415,6 +278,55 @@ func ASCIIBorder() Border {
 	return asciiBorder
 }
 
+type borderBlend struct {
+	topGradient    []color.Color
+	rightGradient  []color.Color
+	bottomGradient []color.Color
+	leftGradient   []color.Color
+}
+
+func (s Style) borderBlend(width, height int, colors ...color.Color) *borderBlend {
+	gradient := Blend1D(
+		(height+width+2)*2,
+		colors...,
+	)
+	if len(gradient) == 0 {
+		return nil
+	}
+
+	// Rotate array forward or reverse based on the offset if provided.
+	if r := -s.getAsInt(borderForegroundBlendOffsetKey); r != 0 {
+		n := len(gradient)
+		r %= n
+		if r < 0 {
+			r += n
+		}
+		slices.Reverse(gradient[:r])
+		slices.Reverse(gradient[r:])
+		slices.Reverse(gradient)
+	}
+
+	offset := 0
+	getFromOffset := func(size int) (s []color.Color) {
+		s = gradient[offset : offset+size]
+		offset += size
+		return s
+	}
+
+	blend := &borderBlend{
+		topGradient:    getFromOffset(width + 2),
+		rightGradient:  getFromOffset(height),
+		bottomGradient: getFromOffset(width + 2),
+		leftGradient:   getFromOffset(height),
+	}
+
+	// bottom and left gradients are reversed because they are drawn in reverse order.
+	slices.Reverse(blend.bottomGradient)
+	slices.Reverse(blend.leftGradient)
+
+	return blend
+}
+
 func (s Style) applyBorder(str string) string {
 	var (
 		border    = s.getBorderStyle()
@@ -422,26 +334,11 @@ func (s Style) applyBorder(str string) string {
 		hasRight  = s.getAsBool(borderRightKey, false)
 		hasBottom = s.getAsBool(borderBottomKey, false)
 		hasLeft   = s.getAsBool(borderLeftKey, false)
-
-		topFG    = s.getAsColor(borderTopForegroundKey)
-		rightFG  = s.getAsColor(borderRightForegroundKey)
-		bottomFG = s.getAsColor(borderBottomForegroundKey)
-		leftFG   = s.getAsColor(borderLeftForegroundKey)
-
-		topBG    = s.getAsColor(borderTopBackgroundKey)
-		rightBG  = s.getAsColor(borderRightBackgroundKey)
-		bottomBG = s.getAsColor(borderBottomBackgroundKey)
-		leftBG   = s.getAsColor(borderLeftBackgroundKey)
-
-		topFuncs    = s.borderTopFunc
-		bottomFuncs = s.borderBottomFunc
-		leftFuncs   = s.borderLeftFunc
-		rightFuncs  = s.borderRightFunc
 	)
 
 	// If a border is set and no sides have been specifically turned on or off
 	// render borders on all sides.
-	if s.implicitBorders() {
+	if s.isBorderStyleSetWithoutSides() {
 		hasTop = true
 		hasRight = true
 		hasBottom = true
@@ -459,11 +356,14 @@ func (s Style) applyBorder(str string) string {
 		if border.Left == "" {
 			border.Left = " "
 		}
-		// width += maxRuneWidth(border.Left)
+		width += maxRuneWidth(border.Left)
 	}
 
-	if hasRight && border.Right == "" {
-		border.Right = " "
+	if hasRight {
+		if border.Right == "" {
+			border.Right = " "
+		}
+		width += maxRuneWidth(border.Right)
 	}
 
 	// If corners should be rendered but are set with the empty string, fill them
@@ -512,302 +412,90 @@ func (s Style) applyBorder(str string) string {
 	border.BottomRight = getFirstRuneAsString(border.BottomRight)
 	border.BottomLeft = getFirstRuneAsString(border.BottomLeft)
 
+	var topFG, rightFG, bottomFG, leftFG color.Color
+	var (
+		blendFG  = s.getAsColors(borderForegroundBlendKey)
+		topBG    = s.getAsColor(borderTopBackgroundKey)
+		rightBG  = s.getAsColor(borderRightBackgroundKey)
+		bottomBG = s.getAsColor(borderBottomBackgroundKey)
+		leftBG   = s.getAsColor(borderLeftBackgroundKey)
+	)
+
+	var blend *borderBlend
+	if len(blendFG) > 0 {
+		blend = s.borderBlend(width, len(lines), blendFG...)
+	}
+	if blend == nil {
+		topFG = s.getAsColor(borderTopForegroundKey)
+		rightFG = s.getAsColor(borderRightForegroundKey)
+		bottomFG = s.getAsColor(borderBottomForegroundKey)
+		leftFG = s.getAsColor(borderLeftForegroundKey)
+	}
+
 	var out strings.Builder
 
 	// Render top
 	if hasTop {
-		var top string
-
-		if len(topFuncs) > 0 {
-			top = renderAnnotatedHorizontalEdge(
-				border.TopLeft,
-				border.Top,
-				border.TopRight,
-				topFuncs,
-				width,
-				topFG,
-				topBG,
-				s.styleBorder,
-			)
+		top := renderHorizontalEdge(border.TopLeft, border.Top, border.TopRight, width)
+		if blend != nil {
+			out.WriteString(s.styleBorderBlend(top, blend.topGradient, topBG))
 		} else {
-			top = renderHorizontalEdge(
-				border.TopLeft,
-				border.Top,
-				border.TopRight,
-				width,
-			)
+			out.WriteString(s.styleBorder(top, topFG, topBG))
 		}
-		// top = renderHorizontalEdge(border.TopLeft, border.Top, border.TopRight, width)
-		top = s.styleBorder(top, topFG, topBG)
-		out.WriteString(top)
 		out.WriteRune('\n')
 	}
 
-	// leftRunes := []rune(border.Left)
-	// leftIndex := 0
+	leftRunes := []rune(border.Left)
+	leftIndex := 0
 
-	leftBorder := make([]string, len(lines))
-	rightBorder := make([]string, len(lines))
-
-	if hasLeft {
-		leftRunes := make([]rune, 0, len(lines))
-		for len(leftRunes) < len(lines) {
-			left := []rune(border.Left)
-			leftRunes = append(leftRunes, left...)
-		}
-		leftRunes = leftRunes[:len(lines)]
-		for i := range leftRunes {
-			leftBorder[i] = string(leftRunes[i])
-		}
-		if len(leftFuncs) > 0 {
-			leftBorder = renderVerticalEdge(
-				leftBorder,
-				border.Left,
-				leftFuncs,
-			)
-		}
-	}
-
-	if hasRight {
-		rightRunes := make([]rune, 0, len(lines))
-		right := []rune(border.Right)
-		for len(rightRunes) < len(lines) {
-			rightRunes = append(rightRunes, right...)
-		}
-		rightRunes = rightRunes[:len(lines)]
-		for i := range rightRunes {
-			rightBorder[i] = string(rightRunes[i])
-		}
-		if len(rightFuncs) > 0 {
-			rightBorder = renderVerticalEdge(
-				rightBorder,
-				border.Right,
-				rightFuncs,
-			)
-		}
-	}
-
-	// rightRunes := []rune(border.Right)
-	// rightIndex := 0
+	rightRunes := []rune(border.Right)
+	rightIndex := 0
 
 	// Render sides
+	var r string
 	for i, l := range lines {
-		if i > 0 {
-			out.WriteRune('\n')
-		}
 		if hasLeft {
-			out.WriteString(s.styleBorder(leftBorder[i], leftFG, leftBG))
+			r = string(leftRunes[leftIndex])
+			leftIndex++
+			if leftIndex >= len(leftRunes) {
+				leftIndex = 0
+			}
+			if blend != nil {
+				out.WriteString(s.styleBorder(r, blend.leftGradient[i], leftBG))
+			} else {
+				out.WriteString(s.styleBorder(r, leftFG, leftBG))
+			}
 		}
 		out.WriteString(l)
 		if hasRight {
-			out.WriteString(s.styleBorder(rightBorder[i], rightFG, rightBG))
+			r = string(rightRunes[rightIndex])
+			rightIndex++
+			if rightIndex >= len(rightRunes) {
+				rightIndex = 0
+			}
+			if blend != nil {
+				out.WriteString(s.styleBorder(r, blend.rightGradient[i], rightBG))
+			} else {
+				out.WriteString(s.styleBorder(r, rightFG, rightBG))
+			}
+		}
+		if i < len(lines)-1 {
+			out.WriteRune('\n')
 		}
 	}
 
 	// Render bottom
 	if hasBottom {
-		var bottom string
-		if len(bottomFuncs) > 0 {
-			bottom = renderAnnotatedHorizontalEdge(
-				border.BottomLeft,
-				border.Bottom,
-				border.BottomRight,
-				bottomFuncs,
-				width,
-				bottomFG,
-				bottomBG,
-				s.styleBorder,
-			)
-		} else {
-			bottom = renderHorizontalEdge(border.BottomLeft, border.Bottom, border.BottomRight, width)
-		}
-		// bottom := renderHorizontalEdge(border.BottomLeft, border.Bottom, border.BottomRight, width)
-		bottom = s.styleBorder(bottom, bottomFG, bottomBG)
+		bottom := renderHorizontalEdge(border.BottomLeft, border.Bottom, border.BottomRight, width)
 		out.WriteRune('\n')
-		out.WriteString(bottom)
+		if blend != nil {
+			out.WriteString(s.styleBorderBlend(bottom, blend.bottomGradient, bottomBG))
+		} else {
+			out.WriteString(s.styleBorder(bottom, bottomFG, bottomBG))
+		}
 	}
 
 	return out.String()
-}
-
-// truncateWidths return the widths truncated to fit in the given
-// length.
-func truncateWidths(leftWidth, centerWidth, rightWidth, length int) (int, int, int) {
-	leftWidth = min(leftWidth, length)
-	centerWidth = min(centerWidth, length)
-	rightWidth = min(rightWidth, length)
-
-	if leftWidth == 0 && rightWidth == 0 {
-		return leftWidth, centerWidth, rightWidth
-	}
-
-	if centerWidth == 0 {
-		if leftWidth == 0 || rightWidth == 0 || leftWidth+rightWidth < length {
-			return leftWidth, centerWidth, rightWidth
-		}
-		for leftWidth+rightWidth >= length {
-			if leftWidth > rightWidth {
-				leftWidth--
-			} else {
-				rightWidth--
-			}
-		}
-		return leftWidth, centerWidth, rightWidth
-	}
-
-	for leftWidth >= length/2-(centerWidth+1)/2 {
-		if leftWidth > centerWidth {
-			leftWidth--
-		} else {
-			centerWidth--
-		}
-	}
-
-	for rightWidth >= (length+1)/2-centerWidth/2 {
-		if rightWidth > centerWidth {
-			rightWidth--
-		} else {
-			centerWidth--
-		}
-	}
-
-	return leftWidth, centerWidth, rightWidth
-}
-
-func renderVerticalEdge(edge []string, middle string, bFuncs []interface{}) []string {
-	height := len(edge)
-
-	var transformer func(int, int, string) string
-
-	ts := make([]string, 3)
-	ws := make([]int, 3)
-
-	// get the decoration strings and truncate to fit within
-	// the width.
-	{
-		for i, f := range bFuncs {
-			if f == nil {
-				continue
-			}
-			switch f := f.(type) {
-			case string:
-				ts[i] = f
-			case func() string:
-				ts[i] = f()
-			case func(int, string) string:
-				ts[i] = f(height, middle)
-			case func(int, int, string) string:
-				transformer = f
-			}
-			ws[i] = ansi.StringWidth(ts[i])
-		}
-		ws[0], ws[1], ws[2] = truncateWidths(ws[0], ws[1], ws[2], height)
-		for i := range ts {
-			ts[i] = ansi.Truncate(ts[i], ws[i], "")
-		}
-	}
-
-	if ws[0] > 0 {
-		copy(edge[0:], splitStyledString(ts[0]))
-	}
-	if ws[1] > 0 {
-		copy(edge[(height-ws[1])/2:], splitStyledString(ts[1]))
-	}
-	if ws[2] > 0 {
-		copy(edge[height-ws[2]:], splitStyledString(ts[2]))
-	}
-
-	if transformer != nil {
-		// transform
-		for i := range edge {
-			w := ansi.StringWidth(edge[i])
-			edge[i] = transformer(i, height, edge[i])
-			edge[i] = ansi.Truncate(edge[i], w, "")
-		}
-	}
-
-	return edge
-}
-
-func renderAnnotatedHorizontalEdge(
-	left, middle, right string,
-	bFuncs []interface{},
-	width int,
-	borderFG, borderBG TerminalColor,
-	styleBorderFunc func(string, TerminalColor, TerminalColor) string,
-) string {
-	if middle == "" {
-		middle = " "
-	}
-
-	//Extract decoration content
-	decorations := make([]string, 3)
-	for i, f := range bFuncs {
-		if f == nil {
-			continue
-		}
-		switch f := f.(type) {
-		case string:
-			decorations[i] = f
-		case func() string:
-			decorations[i] = f()
-		case func(int, string) string:
-			decorations[i] = f(width, middle)
-		}
-	}
-
-	leftDecor := decorations[0]
-	centerDecor := decorations[1]
-	rightDecor := decorations[2]
-
-	// Calculate visual widths
-	leftWidth := ansi.StringWidth(leftDecor)
-	centerWidth := ansi.StringWidth(centerDecor)
-	rightWidth := ansi.StringWidth(rightDecor)
-
-	// Calculate positions
-	// Position 0: left corner
-	// Position width-1: right corner
-	// Left decoration: positions [1, leftWidth]
-	// Center decoration: positions [centerStart, centerStart + centerWidth]
-	// Right decoration: positions [width-1-rightWidth, width-1)
-	centerStart := (width - centerWidth) / 2
-	rightStart := width - 1 - rightWidth
-	middleRune := []rune(middle)[0]
-
-	var result strings.Builder
-
-	// Position 0: left corner
-	result.WriteString(styleBorderFunc(left, borderFG, borderBG))
-
-	// Left decoration
-	if leftWidth > 0 {
-		result.WriteString(leftDecor)
-	}
-
-	// Middle section from after left decoration to center decoration
-	for i := leftWidth; i < centerStart; i++ {
-		result.WriteString(styleBorderFunc(string(middleRune), borderFG, borderBG))
-	}
-
-	// Center decoration (render as-is, don't modify styling)
-	if centerWidth > 0 {
-		result.WriteString(centerDecor)
-	}
-
-	// Middle section from after center decoration to right decoration
-	for i := centerStart + centerWidth; i <= rightStart; i++ {
-		result.WriteString(styleBorderFunc(string(middleRune), borderFG, borderBG))
-	}
-
-	// Right decoration
-	if rightWidth > 0 {
-		result.WriteString(rightDecor)
-	}
-
-	// Position width-1: right corner
-	result.WriteString(styleBorderFunc(right, borderFG, borderBG))
-	return result.String()
 }
 
 // Render the horizontal (top or bottom) portion of a border.
@@ -816,40 +504,69 @@ func renderHorizontalEdge(left, middle, right string, width int) string {
 		middle = " "
 	}
 
+	leftWidth := ansi.StringWidth(left)
+	rightWidth := ansi.StringWidth(right)
+
 	runes := []rune(middle)
 	j := 0
 
 	out := strings.Builder{}
 	out.WriteString(left)
-	for i := 0; i < width; {
-		out.WriteRune(runes[j])
+
+	for i := 0; i < width-leftWidth-rightWidth; {
+		r := runes[j]
+		out.WriteRune(r)
+		runeWidth := ansi.StringWidth(string(r))
+		if runeWidth < 1 {
+			runeWidth = 1
+		}
+		i += runeWidth
 		j++
 		if j >= len(runes) {
 			j = 0
 		}
-		i += ansi.StringWidth(string(runes[j]))
 	}
-	out.WriteString(right)
 
+	out.WriteString(right)
 	return out.String()
 }
 
-// Apply foreground and background styling to a border.
-func (s Style) styleBorder(border string, fg, bg TerminalColor) string {
+// styleBorder applies foreground and background styling to a border.
+func (s Style) styleBorder(border string, fg, bg color.Color) string {
 	if fg == noColor && bg == noColor {
 		return border
 	}
-
-	style := termenv.Style{}
-
+	var style ansi.Style
 	if fg != noColor {
-		style = style.Foreground(fg.color(s.r))
+		style = style.ForegroundColor(fg)
 	}
 	if bg != noColor {
-		style = style.Background(bg.color(s.r))
+		style = style.BackgroundColor(bg)
 	}
-
 	return style.Styled(border)
+}
+
+// styleBorderBlend applies foreground and background styling to a border, using blending.
+func (s Style) styleBorderBlend(border string, fg []color.Color, bg color.Color) string {
+	var out strings.Builder
+	var style ansi.Style
+	var i int
+
+	gr := uniseg.NewGraphemes(border)
+	for gr.Next() {
+		style = style[:0]
+		if fg[i] != noColor {
+			style = style.ForegroundColor(fg[i])
+		}
+		if bg != noColor {
+			style = style.BackgroundColor(bg)
+		}
+		_, _ = out.WriteString(style.String())
+		_, _ = out.Write(gr.Bytes())
+		i++
+	}
+	_, _ = out.WriteString(ansi.ResetStyle)
+	return out.String()
 }
 
 func maxRuneWidth(str string) int {
@@ -875,40 +592,4 @@ func getFirstRuneAsString(str string) string {
 	}
 	_, size := utf8.DecodeRuneInString(str)
 	return str[:size]
-}
-
-// Alternative: Split styled string character by character, preserving ANSI codes
-func splitStyledString(s string) []string {
-	if s == "" {
-		return []string{}
-	}
-
-	x := ansi.Strip(s)
-	if x == s {
-		// No styles, just split into characters
-		return strings.Split(s, "")
-	}
-
-	// For styled strings, we need to wrap each character with its ansi codes
-	// extract the prefix
-	prefix := ""
-	if i := strings.Index(s, x); i > 0 {
-		prefix = s[:i]
-		s = s[i:]
-	}
-
-	// Extract the suffix
-	suffix := ""
-	if i := strings.Index(s, x); i > 0 {
-		suffix = s[i:]
-		s = s[i:]
-	}
-
-	// each character gets: prefix b char - suffix
-	result := make([]string, len(x))
-	for i, r := range x {
-		result[i] = prefix + string(r) + suffix
-	}
-
-	return result
 }

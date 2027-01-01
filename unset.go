@@ -20,6 +20,7 @@ func (s Style) UnsetItalic() Style {
 // UnsetUnderline removes the underline style rule, if set.
 func (s Style) UnsetUnderline() Style {
 	s.unset(underlineKey)
+	s.ul = UnderlineNone
 	return s
 }
 
@@ -96,6 +97,13 @@ func (s Style) UnsetPadding() Style {
 	s.unset(paddingRightKey)
 	s.unset(paddingTopKey)
 	s.unset(paddingBottomKey)
+	s.unset(paddingCharKey)
+	return s
+}
+
+// UnsetPaddingChar removes the padding character style rule, if set.
+func (s Style) UnsetPaddingChar() Style {
+	s.unset(paddingCharKey)
 	return s
 }
 
@@ -237,6 +245,20 @@ func (s Style) UnsetBorderLeftForeground() Style {
 	return s
 }
 
+// UnsetBorderForegroundBlend removes the border blend foreground color rules,
+// if set.
+func (s Style) UnsetBorderForegroundBlend() Style {
+	s.unset(borderForegroundBlendKey)
+	return s
+}
+
+// UnsetBorderForegroundBlendOffset removes the border blend offset style rule,
+// if set.
+func (s Style) UnsetBorderForegroundBlendOffset() Style {
+	s.unset(borderForegroundBlendOffsetKey)
+	return s
+}
+
 // UnsetBorderBackground removes all border background color styles, if
 // set.
 func (s Style) UnsetBorderBackground() Style {
@@ -282,25 +304,6 @@ func (s Style) UnsetBorderLeftBackground() Style {
 	return s
 }
 
-// UnsetBorderDecorationTop removes all the border decorations.
-func (s Style) UnsetBorderDecoration() Style {
-	s.unset(borderTopDecorationKey)
-	s.unset(borderBottomDecorationKey)
-	return s
-}
-
-// UnsetBorderDecorationTop removes the border bottom decoration.
-func (s Style) UnsetBorderBottomDecoration() Style {
-	s.unset(borderBottomDecorationKey)
-	return s
-}
-
-// UnsetBorderTopDecoration removes the border top decoration.
-func (s Style) UnsetBorderTopDecoration() Style {
-	s.unset(borderBottomDecorationKey)
-	return s
-}
-
 // UnsetInline removes the inline style rule, if set.
 func (s Style) UnsetInline() Style {
 	s.unset(inlineKey)
@@ -340,6 +343,14 @@ func (s Style) UnsetStrikethroughSpaces() Style {
 // UnsetTransform removes the value set by Transform.
 func (s Style) UnsetTransform() Style {
 	s.unset(transformKey)
+	return s
+}
+
+// UnsetHyperlink removes the value set by Hyperlink.
+func (s Style) UnsetHyperlink() Style {
+	s.unset(linkKey)
+	s.unset(linkParamsKey)
+	s.link, s.linkParams = "", "" // save memory
 	return s
 }
 
