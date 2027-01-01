@@ -72,6 +72,8 @@ func (s *Style) set(key propKey, value any) {
 		s.borderBottomBgColor = colorOrNil(value)
 	case borderLeftBackgroundKey:
 		s.borderLeftBgColor = colorOrNil(value)
+	case borderTopDecorationKey, borderRightDecorationKey, borderBottomDecorationKey, borderLeftDecorationKey:
+		s.addBorderDecoration(value.(BorderDecoration))
 	case maxWidthKey:
 		s.maxWidth = max(0, value.(int))
 	case maxHeightKey:
@@ -170,6 +172,8 @@ func (s *Style) setFrom(key propKey, i Style) {
 		s.set(borderBottomBackgroundKey, i.borderBottomBgColor)
 	case borderLeftBackgroundKey:
 		s.set(borderLeftBackgroundKey, i.borderLeftBgColor)
+	case borderTopDecorationKey, borderRightDecorationKey, borderBottomDecorationKey, borderLeftDecorationKey:
+		s.inheritBorderDecorations(key, i)
 	case maxWidthKey:
 		s.set(maxWidthKey, i.maxWidth)
 	case maxHeightKey:

@@ -1,13 +1,14 @@
+// This example shows border decorations: titles, status text and row markers
+// drawn into a border.
 package main
 
 import (
 	"fmt"
-	"lipgloss"
-	"os"
+
+	"github.com/rhystmorgan/lipgloss/v2"
 )
 
 func main() {
-
 	m := struct {
 		index  int
 		count  int
@@ -21,8 +22,8 @@ func main() {
 	reverseStyle := lipgloss.NewStyle().Reverse(true)
 
 	t := lipgloss.NewStyle().
-		Width(40).
-		Height(10).
+		Width(42).
+		Height(12).
 		Border(lipgloss.NormalBorder()).
 		BorderDecoration(lipgloss.NewBorderDecoration(
 			lipgloss.BorderTop,
@@ -57,8 +58,8 @@ func main() {
 			},
 		))
 
-	fmt.Println()
-	fmt.Println(t)
-	fmt.Println()
-
+	// lipgloss.Println adapts colors to the terminal.
+	lipgloss.Println()
+	lipgloss.Println(t)
+	lipgloss.Println()
 }

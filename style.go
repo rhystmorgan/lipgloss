@@ -78,6 +78,13 @@ const (
 	borderBottomBackgroundKey
 	borderLeftBackgroundKey
 
+	// Border decorations (fork feature, see decorations.go). These must come
+	// before transformKey so Inherit copies them.
+	borderTopDecorationKey
+	borderRightDecorationKey
+	borderBottomDecorationKey
+	borderLeftDecorationKey
+
 	inlineKey
 	maxWidthKey
 	maxHeightKey
@@ -186,6 +193,7 @@ type Style struct {
 	borderRightBgColor          color.Color
 	borderBottomBgColor         color.Color
 	borderLeftBgColor           color.Color
+	borderDecorations           *borderDecorations
 
 	maxWidth  int
 	maxHeight int

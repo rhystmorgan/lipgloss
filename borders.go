@@ -435,7 +435,14 @@ func (s Style) applyBorder(str string) string {
 	var out strings.Builder
 
 	// Render top
-	if hasTop {
+	if slots, ok := s.getBorderDecorations(BorderTop); hasTop && ok {
+		var gradient []color.Color
+		if blend != nil {
+			gradient = blend.topGradient
+		}
+		out.WriteString(s.renderDecoratedHorizontalEdge(border.TopLeft, border.Top, border.TopRight, width, slots, topFG, topBG, gradient))
+		out.WriteRune('\n')
+	} else if hasTop {
 		top := renderHorizontalEdge(border.TopLeft, border.Top, border.TopRight, width)
 		if blend != nil {
 			out.WriteString(s.styleBorderBlend(top, blend.topGradient, topBG))
@@ -451,6 +458,14 @@ func (s Style) applyBorder(str string) string {
 	rightRunes := []rune(border.Right)
 	rightIndex := 0
 
+	var leftDeco, rightDeco *verticalDecoration
+	if slots, ok := s.getBorderDecorations(BorderLeft); hasLeft && ok {
+		leftDeco = decorateVerticalEdge(slots, border.Left, len(lines), maxRuneWidth(border.Left))
+	}
+	if slots, ok := s.getBorderDecorations(BorderRight); hasRight && ok {
+		rightDeco = decorateVerticalEdge(slots, border.Right, len(lines), maxRuneWidth(border.Right))
+	}
+
 	// Render sides
 	var r string
 	for i, l := range lines {
@@ -460,9 +475,12 @@ func (s Style) applyBorder(str string) string {
 			if leftIndex >= len(leftRunes) {
 				leftIndex = 0
 			}
-			if blend != nil {
+			switch {
+			case leftDeco.has(i):
+				out.WriteString(leftDeco.cells[i])
+			case blend != nil:
 				out.WriteString(s.styleBorder(r, blend.leftGradient[i], leftBG))
-			} else {
+			default:
 				out.WriteString(s.styleBorder(r, leftFG, leftBG))
 			}
 		}
@@ -473,9 +491,12 @@ func (s Style) applyBorder(str string) string {
 			if rightIndex >= len(rightRunes) {
 				rightIndex = 0
 			}
-			if blend != nil {
+			switch {
+			case rightDeco.has(i):
+				out.WriteString(rightDeco.cells[i])
+			case blend != nil:
 				out.WriteString(s.styleBorder(r, blend.rightGradient[i], rightBG))
-			} else {
+			default:
 				out.WriteString(s.styleBorder(r, rightFG, rightBG))
 			}
 		}
@@ -485,7 +506,14 @@ func (s Style) applyBorder(str string) string {
 	}
 
 	// Render bottom
-	if hasBottom {
+	if slots, ok := s.getBorderDecorations(BorderBottom); hasBottom && ok {
+		var gradient []color.Color
+		if blend != nil {
+			gradient = blend.bottomGradient
+		}
+		out.WriteRune('\n')
+		out.WriteString(s.renderDecoratedHorizontalEdge(border.BottomLeft, border.Bottom, border.BottomRight, width, slots, bottomFG, bottomBG, gradient))
+	} else if hasBottom {
 		bottom := renderHorizontalEdge(border.BottomLeft, border.Bottom, border.BottomRight, width)
 		out.WriteRune('\n')
 		if blend != nil {
